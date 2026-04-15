@@ -73,28 +73,44 @@ class LoginFragment : Fragment() {
 			}
 		}
 
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.uiState.collect { state ->
-                    binding.loadingIndicator.visibility =
-                        if (state.meta.isLoading) View.VISIBLE else View.GONE
+		viewLifecycleOwner.lifecycleScope.launch {
+			viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+				viewModel.uiState.collect { state ->
+					binding.loadingIndicator.visibility = if (state.meta.isLoading) View.VISIBLE else View.GONE
+					binding.loginButton.isEnabled = !state.meta.isLoading
 
-                    binding.loginButton.isEnabled = !state.meta.isLoading
+					val errorMessage = state.meta.errorMessage
+					if (errorMessage.isNullOrBlank()) {
+						binding.emailInput.setError(null)
+						binding.passwordInput.setError(null)
+					} else {
+						val error = errorMessage.lowercase()
+						when {
+							error.contains("empty") -> {
+								binding.emailInput.setError("Required")
+								binding.passwordInput.setError("Required")
+							}
+							error.contains("email") || error.contains("user") -> {
+								binding.emailInput.setError(errorMessage)
+								binding.passwordInput.setError(null)
+							}
+							error.contains("password") -> {
+								binding.passwordInput.setError(errorMessage)
+								binding.emailInput.setError(null)
+							}
+							else -> {
+								binding.emailInput.setError(errorMessage)
+							}
+						}
+					}
 
-                    if (state.meta.errorMessage.isNullOrBlank()) {
-                        binding.errorText.visibility = View.GONE
-                    } else {
-                        binding.errorText.visibility = View.VISIBLE
-                        binding.errorText.text = state.meta.errorMessage
-                    }
-
-                    if (state.isLoggedIn) {
-                        findNavController().navigate(R.id.action_loginFragment_to_homeFragment)
-                        viewModel.consumeLoginSuccess()
-                    }
-                }
-            }
-        }
+					if (state.isLoggedIn) {
+						findNavController().navigate(R.id.action_loginFragment_to_homeFragment)
+						viewModel.consumeLoginSuccess()
+					}
+				}
+			}
+		}
     }
 
     override fun onDestroyView() {
