@@ -15,6 +15,7 @@ import androidx.navigation.fragment.findNavController
 import com.tit.nimonsapp.R
 import com.tit.nimonsapp.databinding.FragmentLoginBinding
 import kotlinx.coroutines.launch
+import android.text.InputType
 
 class LoginFragment : Fragment() {
 	private var _binding: FragmentLoginBinding? = null
@@ -51,6 +52,26 @@ class LoginFragment : Fragment() {
         })
 
         binding.loginButton.setOnClickListener { viewModel.login() }
+
+		//toggle password visibility
+		var isPasswordVisible = false
+		binding.passwordInput.setOnRightActionClick {
+			isPasswordVisible = !isPasswordVisible
+
+			val inputType = if (isPasswordVisible) {
+				InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+			} else {
+				InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+			}
+			binding.passwordInput.setInputType(inputType)
+			if (isPasswordVisible) {
+				binding.passwordInput.setRightActionText("Hide")
+				binding.passwordInput.setRightActionIcon(R.drawable.ic_hide)
+			} else {
+				binding.passwordInput.setRightActionText("Show")
+				binding.passwordInput.setRightActionIcon(R.drawable.ic_show)
+			}
+		}
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {

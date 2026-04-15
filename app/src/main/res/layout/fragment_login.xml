@@ -36,10 +36,11 @@
 		<com.tit.nimonsapp.ui.common.InputFieldView
 			android:id="@+id/password_input"
 			style="@style/Login.Input"
+			android:inputType="textPassword"
 			android:layout_marginTop="12dp"
 			app:leftIcon="@drawable/ic_lock"
 			app:placeholderText="@string/login_password_placeholder"
-			app:rightActionText="Show" />
+			app:rightActionIcon="@drawable/ic_hide" />
 
 		<TextView android:id="@+id/error_text"
 			style="@style/Login.ErrorText"

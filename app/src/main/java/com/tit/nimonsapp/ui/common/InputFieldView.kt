@@ -8,6 +8,8 @@ import android.view.View
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.tit.nimonsapp.R
 import com.tit.nimonsapp.databinding.ViewInputFieldBinding
+import androidx.annotation.DrawableRes
+import android.graphics.Typeface
 
 class InputFieldView @JvmOverloads constructor(
     context: Context,
@@ -20,28 +22,59 @@ class InputFieldView @JvmOverloads constructor(
     val text: Editable? get() = binding.etContent.text
 
     init {
-        context.theme.obtainStyledAttributes(attrs, R.styleable.InputField, 0, 0).apply {
-            try {
-                val icon = getResourceId(R.styleable.InputField_leftIcon, 0)
-                if (icon != 0) binding.ivLeftIcon.setImageResource(icon)
+        val typedArray = context.theme.obtainStyledAttributes(attrs, R.styleable.InputField, 0, 0)
+        try {
+            // Left Icon
+            val icon = typedArray.getResourceId(R.styleable.InputField_leftIcon, 0)
+            if (icon != 0) binding.ivLeftIcon.setImageResource(icon)
 
-                val placeholder = getString(R.styleable.InputField_placeholderText)
-                if (placeholder != null) binding.etContent.hint = placeholder
+            // Placeholder
+            val placeholder = typedArray.getString(R.styleable.InputField_placeholderText)
+            if (placeholder != null) binding.etContent.hint = placeholder
 
-                val rightText = getString(R.styleable.InputField_rightActionText)
-                if (rightText != null) {
-                    binding.tvRightText.text = rightText
-                    binding.tvRightText.visibility = View.VISIBLE
-                }
-            } finally {
-                recycle()
+            // Right Action (Text)
+            val rightText = typedArray.getString(R.styleable.InputField_rightActionText)
+            if (rightText != null) {
+                binding.tvRightText.text = rightText
+                binding.tvRightText.visibility = View.VISIBLE
             }
+
+            // Right Action (Icon)
+            val rightIconRes = typedArray.getResourceId(R.styleable.InputField_rightActionIcon, 0)
+            if (rightIconRes != 0) {
+                binding.ivRightIcon.setImageResource(rightIconRes)
+                binding.ivRightIcon.visibility = View.VISIBLE
+            }
+
+            // Input Type
+            val inputType = typedArray.getInt(R.styleable.InputField_android_inputType, -1)
+            if (inputType != -1) {
+               setInputType(inputType)
+            } else {
+				binding.etContent.typeface = Typeface.DEFAULT
+			}
+        } finally {
+            typedArray.recycle()
         }
     }
 
-    fun setInputType(inputType: Int) {
-        binding.etContent.inputType = inputType
+    fun setRightActionIcon(@DrawableRes resId: Int) {
+        binding.ivRightIcon.setImageResource(resId)
+        binding.ivRightIcon.visibility = View.VISIBLE
+        binding.tvRightText.visibility = View.GONE
     }
+
+    fun setRightActionText(text: String) {
+        binding.tvRightText.text = text
+        binding.tvRightText.visibility = View.VISIBLE
+        binding.ivRightIcon.visibility = View.GONE
+    }
+
+	fun setInputType(inputType: Int) {
+		binding.etContent.inputType = inputType
+		binding.etContent.typeface = Typeface.DEFAULT
+		binding.etContent.setSelection(binding.etContent.text?.length ?: 0)
+	}
 
     fun addTextChangedListener(watcher: android.text.TextWatcher) {
         binding.etContent.addTextChangedListener(watcher)
@@ -49,5 +82,6 @@ class InputFieldView @JvmOverloads constructor(
 
     fun setOnRightActionClick(listener: OnClickListener) {
         binding.tvRightText.setOnClickListener(listener)
+        binding.ivRightIcon.setOnClickListener(listener)
     }
 }
