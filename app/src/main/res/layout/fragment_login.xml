@@ -43,7 +43,7 @@
 			android:inputType="textPassword"
 			app:leftIcon="@drawable/ic_lock"
 			app:placeholderText="@string/login_password_placeholder"
-			app:rightActionIcon="@drawable/ic_hide" />
+			app:rightActionIcon="@drawable/ic_show" />
 
 		<ProgressBar android:id="@+id/loading_indicator"
 			style="@style/Login.LoadingIndicator"
