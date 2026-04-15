@@ -18,16 +18,25 @@
 	</style>
 
 	<!-- Input Field -->
+	<style name="InputField">
+		<item name="android:padding">8dp</item>
+		<item name="android:layout_width">match_parent</item>
+		<item name="android:layout_height">wrap_content</item>
+	</style>
+
 	<style name="StyleLeftIcon">
 		<item name="android:layout_width">24dp</item>
 		<item name="android:layout_height">24dp</item>
+		<item name="android:layout_marginRight">18dp</item>
 	</style>
 
 	<style name="StyleContent">
 		<item name="android:layout_width">0dp</item>
 		<item name="android:layout_height">wrap_content</item>
-		<item name="android:layout_marginStart">20dp</item>
+		<item name="android:layout_marginLeft">15dp</item>
+		<item name="android:background">@android:color/transparent</item> 
 	</style>
+
 
 	<style name="StyleRightAction">
 		<item name="android:layout_width">wrap_content</item>
@@ -43,7 +52,7 @@
 		<item name="android:orientation">vertical</item>
 		<item name="android:padding">24dp</item>
 		<item name="android:gravity">center_vertical</item>
-		<item name="android:layout_marginBottom">10dp</item>
+		<item name="android:layout_marginTop">-100dp</item>
 	</style>
 
 	<style name="Login.Header">

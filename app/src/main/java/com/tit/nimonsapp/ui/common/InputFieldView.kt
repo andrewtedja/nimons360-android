@@ -84,4 +84,22 @@ class InputFieldView @JvmOverloads constructor(
         binding.tvRightText.setOnClickListener(listener)
         binding.ivRightIcon.setOnClickListener(listener)
     }
+
+	fun setOnInputFocusChangeListener(listener: OnFocusChangeListener) {
+		binding.etContent.setOnFocusChangeListener { view, hasFocus ->
+			binding.root.isActivated = hasFocus 
+			listener.onFocusChange(view, hasFocus)
+		}
+	}
+
+	fun setError(errorMessage: String?) {
+    if (errorMessage != null) {
+        this.isSelected = true 
+        binding.tvError.text = errorMessage
+        binding.tvError.visibility = View.VISIBLE
+    } else {
+        this.isSelected = false
+        binding.tvError.visibility = View.GONE
+    }
+}
 }
