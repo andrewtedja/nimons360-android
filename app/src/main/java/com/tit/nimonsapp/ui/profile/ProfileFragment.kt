@@ -38,7 +38,14 @@ class ProfileFragment : Fragment() {
             EditNameBottomSheetFragment().show(childFragmentManager, null)
         }
 
-        binding.logoutButton.setOnClickListener { viewModel.logout() }
+        binding.backHomeButton.setOnClickListener {
+            findNavController().navigate(R.id.action_profileFragment_to_homeFragment)
+        }
+
+        binding.logoutButton.setOnClickListener {
+            SignOutModalFragment(onConfirm = { viewModel.logout() })
+                .show(childFragmentManager, null)
+        }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {

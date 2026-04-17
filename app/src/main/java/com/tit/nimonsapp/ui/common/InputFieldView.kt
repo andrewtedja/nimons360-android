@@ -59,6 +59,9 @@ class InputFieldView @JvmOverloads constructor(
             if (!label.isNullOrEmpty()) {
                 binding.tvLabel.text = label
                 binding.tvLabel.visibility = View.VISIBLE
+                val lp = binding.containerInput.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+                lp?.topMargin = (8 * resources.displayMetrics.density).toInt()
+                binding.containerInput.layoutParams = lp
             }
 
             val clearable = typedArray.getBoolean(R.styleable.InputField_clearable, false)

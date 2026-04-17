@@ -93,11 +93,18 @@
 
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- Back to Home button -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/back_home_button"
+            style="@style/Button.Outlined"
+            android:layout_marginTop="24dp"
+            android:text="Back to Home" />
+
         <!-- Sign Out button -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/logout_button"
             style="@style/Button.Destructive"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="5dp"
             android:text="Sign Out" />
 
         <!-- Copyright -->
