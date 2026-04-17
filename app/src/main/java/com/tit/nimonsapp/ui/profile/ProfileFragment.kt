@@ -32,11 +32,22 @@ class ProfileFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        viewModel.loadProfile()
+
         binding.logoutButton.setOnClickListener { viewModel.logout() }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.uiState.collect { state ->
+                    state.profile?.let { profile ->
+                        binding.profileName.text = profile.fullName
+                        binding.profileEmail.text = profile.email
+                        binding.profileAvatar.setLetter(
+                            profile.fullName.firstOrNull()?.toString() ?: "?",
+                            requireContext().getColor(android.R.color.black),
+                        )
+                    }
+
                     if (state.isLoggedOut) {
                         viewModel.consumeLogout()
                         findNavController().navigate(R.id.action_profileFragment_to_loginFragment)
