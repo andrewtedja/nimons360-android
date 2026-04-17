@@ -34,6 +34,10 @@ class ProfileFragment : Fragment() {
 
         viewModel.loadProfile()
 
+        binding.editAvatarButton.setOnClickListener {
+            EditNameBottomSheetFragment().show(childFragmentManager, null)
+        }
+
         binding.logoutButton.setOnClickListener { viewModel.logout() }
 
         viewLifecycleOwner.lifecycleScope.launch {
