@@ -14,8 +14,10 @@ import android.widget.FrameLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.snackbar.Snackbar
 import com.tit.nimonsapp.MainActivity
 import com.tit.nimonsapp.R
@@ -44,7 +46,7 @@ class MapFragment : Fragment(), OnMapReadyCallback {
     private lateinit var locationRepository: LocationRepository
     private lateinit var viewModel: MapViewModel
 
-    private val markers = mutableMapOf<Int, MarkerView>() // userId -> Marker
+    private val markers = mutableMapOf<Int, MarkerView>()
     private var currentUserMarker: MarkerView? = null
     private var currentUserMarkerView: MapMarkerView? = null
 
@@ -72,8 +74,8 @@ class MapFragment : Fragment(), OnMapReadyCallback {
         MapLibre.getInstance(requireContext())
         val view = inflater.inflate(R.layout.fragment_map, container, false)
 
-        mapSearchEditText = view.findViewById<EditText>(R.id.et_search) 
-            ?: view.findViewById<View>(R.id.map_search_bar)?.findViewById<EditText>(R.id.et_search) 
+        mapSearchEditText = view.findViewById<EditText>(R.id.et_search)
+            ?: view.findViewById<View>(R.id.map_search_bar)?.findViewById<EditText>(R.id.et_search)
             ?: EditText(requireContext())
 
         mapView = view.findViewById(R.id.mapView) ?: MapView(requireContext()).apply {
@@ -91,25 +93,29 @@ class MapFragment : Fragment(), OnMapReadyCallback {
         return view
     }
 
-    // Initialize location tracking and observe WebSocket messages
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
         locationRepository = LocationRepository(requireContext())
         locationRepository.initialize()
 
-        // Use the shared WebSocketRepository from MainActivity
         val factory = MapViewModelFactory(requireActivity().application, MainActivity.webSocketRepository)
         viewModel = ViewModelProvider(this, factory)[MapViewModel::class.java]
 
         observeViewModel()
         setupSearchBar()
 
-        // Load user profile and family members for filtering
         viewModel.loadCurrentUserProfile()
-        viewModel.loadFamilyMembers()
 
         requestLocationPermission()
+
+        // Periodically remove users who stopped sending updates
+        viewLifecycleOwner.lifecycleScope.launch {
+            while (true) {
+                delay(5000)
+                viewModel.removeOfflineUsers()
+            }
+        }
     }
 
     override fun onMapReady(map: MapLibreMap) {
@@ -119,9 +125,12 @@ class MapFragment : Fragment(), OnMapReadyCallback {
         map.setStyle(
             Style.Builder().fromUri("https://tiles.basemaps.cartocdn.com/gl/voyager-gl-style/style.json")
         )
-        
+
         map.uiSettings.isLogoEnabled = false
         map.uiSettings.isAttributionEnabled = true
+
+        // Render any users that already arrived before the map was ready
+        updateOtherUsersMarkers(viewModel.getFilteredUsers())
     }
 
     private fun requestLocationPermission() {
@@ -145,9 +154,9 @@ class MapFragment : Fragment(), OnMapReadyCallback {
     private fun startLocationUpdates() {
         locationRepository.startLocationUpdates()
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             locationRepository.currentLocation.collect { location ->
-                if (location.latitude != 0.0 && location.longitude != 0.0) {
+                if (location.latitude != 0.0 || location.longitude != 0.0) {
                     viewModel.updateCurrentLocation(
                         location.latitude,
                         location.longitude,
@@ -161,15 +170,8 @@ class MapFragment : Fragment(), OnMapReadyCallback {
             }
         }
 
-        // Start observing WebSocket messages in the ViewModel
+        viewModel.setGpsPermissionGranted(true)
         viewModel.startObservingWebSocket()
-
-        lifecycleScope.launch {
-            while (true) {
-                delay(5000)
-                viewModel.removeOfflineUsers()
-            }
-        }
     }
 
     private fun updateCurrentUserMarker(location: DeviceLocation) {
@@ -189,10 +191,8 @@ class MapFragment : Fragment(), OnMapReadyCallback {
                 markerViewManager.addMarker(this)
             }
 
-            currentUserMarkerView?.setOnClickListener {
-                showMyInfoBottomSheet()
-            }
-            
+            currentUserMarkerView?.setOnClickListener { showMyInfoBottomSheet() }
+
             mapLibreMap.animateCamera(CameraUpdateFactory.newLatLngZoom(position, 15.0))
         } else {
             currentUserMarker?.setLatLng(position)
@@ -202,22 +202,17 @@ class MapFragment : Fragment(), OnMapReadyCallback {
     }
 
     private fun observeViewModel() {
-        lifecycleScope.launch {
-            viewModel.uiState.collect { state ->
-                updateOtherUsersMarkers(viewModel.getFilteredUsers())
-                state.meta.errorMessage?.let { message ->
-                    showSnackbar(message)
-                }
-            }
-        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.uiState.collect { state ->
+                    updateOtherUsersMarkers(viewModel.getFilteredUsers())
 
-        lifecycleScope.launch {
-            viewModel.uiState.collect { state ->
-                state.selectedUserId?.let { userId ->
-                    state.otherUsers[userId]?.let { user ->
-                        showUserInfoBottomSheet(user)
+                    state.meta.errorMessage?.let { showSnackbar(it) }
+
+                    state.selectedUserId?.let { userId ->
+                        state.otherUsers[userId]?.let { showUserInfoBottomSheet(it) }
+                        viewModel.selectUser(null)
                     }
-                    viewModel.selectUser(null)
                 }
             }
         }
@@ -236,19 +231,17 @@ class MapFragment : Fragment(), OnMapReadyCallback {
     private fun updateOtherUsersMarkers(users: Map<Int, UserOnMap>) {
         if (!::markerViewManager.isInitialized) return
 
-        val currentIds = markers.keys.toList()
-        val newIds = users.keys
         val myId = viewModel.uiState.value.currentUserProfile?.id
 
-        currentIds.forEach { userId ->
-            if (userId !in newIds) {
-                markers[userId]?.let { markerViewManager.removeMarker(it) }
-                markers.remove(userId)
-            }
+        // Remove markers for users no longer online
+        val toRemove = markers.keys.filter { it !in users }
+        toRemove.forEach { userId ->
+            markers[userId]?.let { markerViewManager.removeMarker(it) }
+            markers.remove(userId)
         }
 
         users.forEach { (userId, user) ->
-            if (userId == myId) return@forEach // Skip if it's current user (already handled)
+            if (userId == myId) return@forEach
 
             val position = LatLng(user.latitude, user.longitude)
 
@@ -267,58 +260,39 @@ class MapFragment : Fragment(), OnMapReadyCallback {
                 }
 
                 markers[userId] = marker
-
-                markerView.setOnClickListener {
-                    viewModel.selectUser(userId)
-                }
+                markerView.setOnClickListener { viewModel.selectUser(userId) }
             }
         }
     }
 
     private fun showUserInfoBottomSheet(user: UserOnMap) {
         dismissUserInfoBottomSheet()
-
         userInfoBottomSheet = UserInfoBottomSheet(requireContext()).apply {
             setUser(user)
-            setOnDismissListener {
-                userInfoBottomSheet = null
-            }
+            setOnDismissListener { userInfoBottomSheet = null }
             show()
         }
     }
 
-    // Show current user's info in bottom sheet (clicked on own marker)
     private fun showMyInfoBottomSheet() {
         dismissUserInfoBottomSheet()
-
-        val currentUser = viewModel.uiState.value.currentLocation
-        // Get current location and profile (loaded from /api/me)
         val profile = viewModel.uiState.value.currentUserProfile
+        val location = viewModel.uiState.value.currentLocation
         val myUserOnMap = UserOnMap(
             userId = profile?.id ?: 0,
             fullName = profile?.fullName ?: "Me",
-            email = profile?.email ?: "me@std.stei.itb.ac.id",
-            latitude = currentUser.latitude,
-            longitude = currentUser.longitude,
-            rotation = currentUser.rotation,
-            batteryLevel = currentUser.batteryLevel,
-            isCharging = currentUser.isCharging,
-            internetStatus = currentUser.internetStatus,
+            email = profile?.email ?: "",
+            latitude = location.latitude,
+            longitude = location.longitude,
+            rotation = location.rotation,
+            batteryLevel = location.batteryLevel,
+            isCharging = location.isCharging,
+            internetStatus = location.internetStatus,
             lastUpdateTimestamp = System.currentTimeMillis(),
         )
         userInfoBottomSheet = UserInfoBottomSheet(requireContext()).apply {
             setUser(myUserOnMap)
-            setOnDismissListener {
-                userInfoBottomSheet = null
-            }
-            show()
-        }
-
-        userInfoBottomSheet = UserInfoBottomSheet(requireContext()).apply {
-            setUser(myUserOnMap)
-            setOnDismissListener {
-                userInfoBottomSheet = null
-            }
+            setOnDismissListener { userInfoBottomSheet = null }
             show()
         }
     }
@@ -329,9 +303,7 @@ class MapFragment : Fragment(), OnMapReadyCallback {
     }
 
     private fun showSnackbar(message: String) {
-        view?.let {
-            Snackbar.make(it, message, Snackbar.LENGTH_LONG).show()
-        }
+        view?.let { Snackbar.make(it, message, Snackbar.LENGTH_LONG).show() }
     }
 
     override fun onStart() {
@@ -366,7 +338,6 @@ class MapFragment : Fragment(), OnMapReadyCallback {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        // We don't disconnect WebSocket here anymore, it's global
         locationRepository.stopLocationUpdates()
         dismissUserInfoBottomSheet()
         mapView.onDestroy()
