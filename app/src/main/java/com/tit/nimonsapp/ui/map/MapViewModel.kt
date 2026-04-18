@@ -1,6 +1,7 @@
 package com.tit.nimonsapp.ui.map
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.tit.nimonsapp.data.network.WebSocketRepository
 import com.tit.nimonsapp.data.network.WebSocketMessageType
@@ -24,13 +25,9 @@ class MapViewModel(
     private val authRepository = AuthRepository()
     private val familyRepository = FamilyRepository()
 
-    // Track GPS permission state - only send location updates when granted
     private var hasGpsPermission = false
     private var isLocationSending = false
 
-     // Load current user profile for "My Info" and to get user ID for filtering.
-     // Set GPS permission status from Fragment.
-     // Dipanggil stlh permission granted to start location updates.
     fun setGpsPermissionGranted(granted: Boolean) {
         hasGpsPermission = granted
         if (granted && !isLocationSending) {
@@ -38,30 +35,41 @@ class MapViewModel(
         }
     }
 
-    /**
-     * Load current user profile for "My Info" and to get user ID for filtering.
-     */
+    private suspend fun loadCurrentUserProfileSync(): GetMeResponseDto? {
+        return runCatching {
+            val token = sessionRepository.getToken() ?: return@runCatching null
+            authRepository.getMe(token)
+        }.getOrNull()
+    }
+
+    private suspend fun loadFamilyMembersSync(): Set<Int> {
+        return runCatching {
+            val token = sessionRepository.getToken() ?: return@runCatching emptySet()
+            val families = familyRepository.getMyFamilies(token)
+            families.flatMap { family ->
+                family.members.mapNotNull { it.id }
+            }.toSet()
+        }.getOrNull() ?: emptySet()
+    }
+
     fun loadCurrentUserProfile() {
         executeAuthenticatedLoad(
             isRefresh = false,
             errorMessageFallback = "Failed to load profile",
             loader = { token -> authRepository.getMe(token) },
-            onSuccess = { profile -> 
+            onSuccess = { profile ->
                 copy(currentUserProfile = profile)
             }
         )
     }
 
-    /**
-     * Load all family members from all joined families to whitelist who to show on map.
-     */
     fun loadFamilyMembers() {
         executeAuthenticatedLoad(
             isRefresh = false,
             errorMessageFallback = "Failed to load families",
             loader = { token -> familyRepository.getMyFamilies(token) },
             onSuccess = { families ->
-                val memberIds = families.flatMap { family -> 
+                val memberIds = families.flatMap { family ->
                     family.members.mapNotNull { it.id }
                 }.toSet()
                 copy(myFamilyMemberIds = memberIds)
@@ -69,9 +77,6 @@ class MapViewModel(
         )
     }
 
-    /**
-     * Update current device location in local UI state.
-     */
     fun updateCurrentLocation(latitude: Double, longitude: Double, rotation: Double, batteryLevel: Int, isCharging: Boolean, internetStatus: String) {
         updateState {
             copy(
@@ -87,14 +92,20 @@ class MapViewModel(
         }
     }
 
-    /**
-     * Start observing WebSocket messages. Connection management is handled at Activity/Global level.
-     */
     fun startObservingWebSocket() {
         viewModelScope.launch {
-            // Wait for profile and families to be loaded for filtering
-            loadCurrentUserProfile()
-            loadFamilyMembers()
+            val profile = loadCurrentUserProfileSync()
+            val memberIds = loadFamilyMembersSync()
+
+            updateState {
+                copy(
+                    currentUserProfile = profile,
+                    myFamilyMemberIds = memberIds,
+                    isSocketConnected = true
+                )
+            }
+
+            startLocationUpdates()
 
             webSocketRepository.observeMessages().collect { message ->
                 when (message.type) {
@@ -115,19 +126,13 @@ class MapViewModel(
         }
     }
 
-    /**
-     * Periodically send my location to the server via WebSocket.
-     * Only sends updates when GPS permission is granted.
-     */
     private fun startLocationUpdates() {
         if (isLocationSending) return
-        if (!hasGpsPermission) return  // Skip if permission denied
+        if (!hasGpsPermission) return
         isLocationSending = true
 
         viewModelScope.launch {
             while (isLocationSending) {
-                // Send location every 1 second until stopped or permission revoked
-                delay(1000)
                 val state = uiState.value
                 val location = state.currentLocation
                 val userName = state.currentUserProfile?.fullName ?: "Me"
@@ -149,8 +154,6 @@ class MapViewModel(
         }
     }
 
-
-    // Process incoming presence data. Filter by family members.
     private fun handleMemberPresenceUpdated(payload: JSONObject?) {
         payload ?: return
 
@@ -158,12 +161,14 @@ class MapViewModel(
             val userId = payload.optInt("userId", -1)
             if (userId == -1) return
             
-            // Filter: Only show users in my family whitelist
-            val currentUserProfile = uiState.value.currentUserProfile
-            val isMe = userId == currentUserProfile?.id
-            val isFamily = userId in uiState.value.myFamilyMemberIds
+            val state = uiState.value
 
-            if (!isMe && !isFamily) return
+            val isMe = userId == state.currentUserProfile?.id
+            val isFamilyMember = userId in state.myFamilyMemberIds
+
+            if (!isMe && !isFamilyMember) {
+                return
+            }
 
             val userOnMap = UserOnMap(
                 userId = userId,
@@ -182,7 +187,7 @@ class MapViewModel(
                 copy(otherUsers = otherUsers + (userId to userOnMap))
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e("MapViewModel", "Error handling presence update", e)
         }
     }
 
@@ -192,9 +197,6 @@ class MapViewModel(
         }
     }
 
-    /**
-     * Remove users who haven't updated their location in 5 seconds.
-     */
     fun removeOfflineUsers() {
         val now = System.currentTimeMillis()
         val offlineTimeout = 5000L
