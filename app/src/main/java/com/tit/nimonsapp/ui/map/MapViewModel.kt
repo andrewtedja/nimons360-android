@@ -92,6 +92,15 @@ class MapViewModel(
     }
 
     /**
+     * Disconnect from WebSocket.
+     */
+    fun disconnectWebSocket() {
+        webSocketRepository.disconnect()
+        updateState { copy(isSocketConnected = false) }
+        isLocationSending = false
+    }
+
+    /**
      * Start observing WebSocket messages. Connection management is handled at Activity/Global level.
      */
     fun startObservingWebSocket() {
