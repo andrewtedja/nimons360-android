@@ -6,11 +6,7 @@ import com.tit.nimonsapp.data.network.WebSocketRepository
 import com.tit.nimonsapp.data.network.WebSocketMessageType
 import com.tit.nimonsapp.ui.common.AuthenticatedRefreshableViewModel
 import com.tit.nimonsapp.ui.common.UiResourceMeta
-import com.tit.nimonsapp.data.network.GetMeResponseDto
 import com.tit.nimonsapp.data.repository.AuthRepository
-import com.tit.nimonsapp.data.repository.FamilyRepository
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -22,57 +18,35 @@ class MapViewModel(
     override fun MapUiState.withRefreshing(isRefreshing: Boolean): MapUiState = copy(isRefreshing = isRefreshing)
 
     private val authRepository = AuthRepository()
-    private val familyRepository = FamilyRepository()
 
-    // Track GPS permission state - only send location updates when granted
     private var hasGpsPermission = false
     private var isLocationSending = false
+    private var isObservingWebSocket = false
 
-     // Load current user profile for "My Info" and to get user ID for filtering.
-     // Set GPS permission status from Fragment.
-     // Dipanggil stlh permission granted to start location updates.
     fun setGpsPermissionGranted(granted: Boolean) {
         hasGpsPermission = granted
         if (granted && !isLocationSending) {
-            startLocationUpdates()
+            startLocationSending()
         }
     }
 
-    /**
-     * Load current user profile for "My Info" and to get user ID for filtering.
-     */
     fun loadCurrentUserProfile() {
         executeAuthenticatedLoad(
             isRefresh = false,
             errorMessageFallback = "Failed to load profile",
             loader = { token -> authRepository.getMe(token) },
-            onSuccess = { profile -> 
-                copy(currentUserProfile = profile)
-            }
+            onSuccess = { profile -> copy(currentUserProfile = profile) },
         )
     }
 
-    /**
-     * Load all family members from all joined families to whitelist who to show on map.
-     */
-    fun loadFamilyMembers() {
-        executeAuthenticatedLoad(
-            isRefresh = false,
-            errorMessageFallback = "Failed to load families",
-            loader = { token -> familyRepository.getMyFamilies(token) },
-            onSuccess = { families ->
-                val memberIds = families.flatMap { family -> 
-                    family.members.mapNotNull { it.id }
-                }.toSet()
-                copy(myFamilyMemberIds = memberIds)
-            }
-        )
-    }
-
-    /**
-     * Update current device location in local UI state.
-     */
-    fun updateCurrentLocation(latitude: Double, longitude: Double, rotation: Double, batteryLevel: Int, isCharging: Boolean, internetStatus: String) {
+    fun updateCurrentLocation(
+        latitude: Double,
+        longitude: Double,
+        rotation: Double,
+        batteryLevel: Int,
+        isCharging: Boolean,
+        internetStatus: String,
+    ) {
         updateState {
             copy(
                 currentLocation = currentLocation.copy(
@@ -87,20 +61,15 @@ class MapViewModel(
         }
     }
 
-    /**
-     * Start observing WebSocket messages. Connection management is handled at Activity/Global level.
-     */
     fun startObservingWebSocket() {
+        if (isObservingWebSocket) return
+        isObservingWebSocket = true
         viewModelScope.launch {
-            // Wait for profile and families to be loaded for filtering
-            loadCurrentUserProfile()
-            loadFamilyMembers()
-
             webSocketRepository.observeMessages().collect { message ->
                 when (message.type) {
                     WebSocketMessageType.CONNECTED -> {
                         updateState { copy(isSocketConnected = true) }
-                        startLocationUpdates()
+                        startLocationSending()
                     }
                     WebSocketMessageType.MEMBER_PRESENCE_UPDATED -> {
                         handleMemberPresenceUpdated(message.payload)
@@ -115,55 +84,43 @@ class MapViewModel(
         }
     }
 
-    /**
-     * Periodically send my location to the server via WebSocket.
-     * Only sends updates when GPS permission is granted.
-     */
-    private fun startLocationUpdates() {
+    private fun startLocationSending() {
         if (isLocationSending) return
-        if (!hasGpsPermission) return  // Skip if permission denied
+        if (!hasGpsPermission) return
         isLocationSending = true
 
         viewModelScope.launch {
             while (isLocationSending) {
-                // Send location every 1 second until stopped or permission revoked
-                delay(1000)
                 val state = uiState.value
                 val location = state.currentLocation
-                val userName = state.currentUserProfile?.fullName ?: "Me"
-
-                val payload = JSONObject().apply {
-                    put("name", userName)
-                    put("latitude", location.latitude)
-                    put("longitude", location.longitude)
-                    put("rotation", location.rotation)
-                    put("batteryLevel", location.batteryLevel)
-                    put("isCharging", location.isCharging)
-                    put("internetStatus", location.internetStatus)
-                    put("metadata", JSONObject())
+                if (location.latitude != 0.0 || location.longitude != 0.0) {
+                    val payload = JSONObject().apply {
+                        put("name", state.currentUserProfile?.fullName ?: "")
+                        put("latitude", location.latitude)
+                        put("longitude", location.longitude)
+                        put("rotation", location.rotation)
+                        put("batteryLevel", location.batteryLevel)
+                        put("isCharging", location.isCharging)
+                        put("internetStatus", location.internetStatus)
+                        put("metadata", JSONObject())
+                    }
+                    webSocketRepository.sendLocationUpdate(payload)
                 }
-
-                webSocketRepository.sendLocationUpdate(payload)
-                delay(1000)
+                kotlinx.coroutines.delay(2000)
             }
         }
     }
 
-
-    // Process incoming presence data. Filter by family members.
     private fun handleMemberPresenceUpdated(payload: JSONObject?) {
         payload ?: return
-
         try {
             val userId = payload.optInt("userId", -1)
             if (userId == -1) return
-            
-            // Filter: Only show users in my family whitelist
-            val currentUserProfile = uiState.value.currentUserProfile
-            val isMe = userId == currentUserProfile?.id
-            val isFamily = userId in uiState.value.myFamilyMemberIds
 
-            if (!isMe && !isFamily) return
+            // The server already filters to only send presence of family members.
+            // Only skip rendering ourselves — we have a dedicated current-user marker.
+            val currentUserId = uiState.value.currentUserProfile?.id
+            if (userId == currentUserId) return
 
             val userOnMap = UserOnMap(
                 userId = userId,
@@ -187,17 +144,12 @@ class MapViewModel(
     }
 
     fun selectUser(userId: Int?) {
-        updateState {
-            copy(selectedUserId = userId)
-        }
+        updateState { copy(selectedUserId = userId) }
     }
 
-    /**
-     * Remove users who haven't updated their location in 5 seconds.
-     */
     fun removeOfflineUsers() {
         val now = System.currentTimeMillis()
-        val offlineTimeout = 5000L
+        val offlineTimeout = 15_000L // 15 seconds — generous vs 2-second send interval
 
         updateState {
             copy(
@@ -209,28 +161,23 @@ class MapViewModel(
     }
 
     fun updateSearchQuery(query: String) {
-        updateState {
-            copy(searchQuery = query)
-        }
+        updateState { copy(searchQuery = query) }
     }
 
     fun getFilteredUsers(): Map<Int, UserOnMap> {
         val query = uiState.value.searchQuery.trim()
-        val currentUsers = uiState.value.otherUsers
-        
-        if (query.isEmpty()) {
-            return currentUsers
-        }
-
-        return currentUsers.filter { (_, user) ->
-            user.fullName.contains(query, ignoreCase = true) ||
-            user.email.contains(query, ignoreCase = true)
+        return if (query.isEmpty()) {
+            uiState.value.otherUsers
+        } else {
+            uiState.value.otherUsers.filter { (_, user) ->
+                user.fullName.contains(query, ignoreCase = true) ||
+                    user.email.contains(query, ignoreCase = true)
+            }
         }
     }
 
     override fun refresh() {
         loadCurrentUserProfile()
-        loadFamilyMembers()
     }
 
     override fun onCleared() {
