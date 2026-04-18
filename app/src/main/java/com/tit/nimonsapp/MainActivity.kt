@@ -7,29 +7,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.ui.setupWithNavController
-import com.tit.nimonsapp.data.network.Api
-import com.tit.nimonsapp.data.network.WebSocketManager
-import com.tit.nimonsapp.data.network.WebSocketRepository
-import com.tit.nimonsapp.data.repository.SessionRepository
 import com.tit.nimonsapp.databinding.ActivityMainBinding
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var navController: NavController
-    private lateinit var sessionRepository: SessionRepository
-
-    companion object {
-        lateinit var webSocketRepository: WebSocketRepository
-            private set
-    }
 
     private val bottomNavDestinations =
         setOf(
@@ -41,18 +26,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        
-        // Initialize API with context for AuthInterceptor
-        Api.initialize(this)
-        sessionRepository = SessionRepository(this)
-
-        // Initialize Shared WebSocket Repository
-        val client = OkHttpClient.Builder()
-            .pingInterval(30, TimeUnit.SECONDS)
-            .build()
-        val webSocketManager = WebSocketManager(client)
-        webSocketRepository = WebSocketRepository(webSocketManager)
-
         enableEdgeToEdge()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -77,25 +50,5 @@ class MainActivity : AppCompatActivity() {
                     View.GONE
                 }
         }
-
-        // Manage WebSocket connection lifecycle globally
-        observeSessionForWebSocket()
-    }
-
-    private fun observeSessionForWebSocket() {
-        lifecycleScope.launch {
-            sessionRepository.tokenFlow.collectLatest { token ->
-                if (token != null) {
-                    webSocketRepository.connect(token)
-                } else {
-                    webSocketRepository.disconnect()
-                }
-            }
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        webSocketRepository.disconnect()
     }
 }
