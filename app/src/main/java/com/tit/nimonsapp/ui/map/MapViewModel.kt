@@ -76,6 +76,22 @@ class MapViewModel(
     }
 
     /**
+     * Connect to WebSocket and start observing messages.
+     */
+    fun connectWebSocket() {
+        executeAuthenticatedAction(
+            errorMessageFallback = "Failed to connect to real-time updates",
+            action = { token ->
+                webSocketRepository.connect(token)
+            },
+            onSuccess = {
+                startObservingWebSocket()
+                this
+            }
+        )
+    }
+
+    /**
      * Start observing WebSocket messages. Connection management is handled at Activity/Global level.
      */
     fun startObservingWebSocket() {
